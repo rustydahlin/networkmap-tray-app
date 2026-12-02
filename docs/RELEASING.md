@@ -95,8 +95,8 @@ preserved under `%APPDATA%/Network Map Tray/`.
 
 Installers are unsigned unless a trusted code-signing certificate is configured,
 so Windows SmartScreen or organizational policy may warn or block installation.
-Release v1.2.0 uses Electron 45.2.3, and the dependency audit reports zero
-vulnerabilities after targeted glob/minimatch overrides. Older v1.1.0 copies use
-Electron 26 and should update to the latest release. Re-run
-the audit before releasing; dependency advisories change over time, and successful
-packaging or a clean dependency audit does not establish overall application security.
+Release v1.4.0 uses Electron 45.2.3, and the dependency audit reports zero
+vulnerabilities after targeted glob/minimatch/tar overrides. Older v1.1.0 copies
+use Electron 26 and should update to the latest release. Re-run the audit before
+releasing; dependency advisories change over time, and successful packaging or a
+clean dependency audit does not establish overall application security.

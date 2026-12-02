@@ -11,8 +11,9 @@ const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'networkmap-electron-'))
 fs.mkdirSync(path.join(temporary, 'user-data'));
 app.setPath('userData', path.join(temporary, 'user-data'));
 app.disableHardwareAcceleration();
+let currentStage = 'startup';
 const timeout = setTimeout(() => {
-  console.error('Electron smoke test timed out.');
+  console.error(`Electron smoke test timed out during: ${currentStage}`);
   app.exit(1);
 }, 30000);
 
@@ -31,6 +32,7 @@ async function checkLayout(window) {
 }
 
 async function main() {
+  currentStage = 'load application';
   assert.equal(process.versions.electron, require('../package.json').devDependencies.electron);
   fs.cpSync(path.join(root, 'src'), path.join(temporary, 'src'), {
     recursive: true,
@@ -43,10 +45,19 @@ async function main() {
   application._compile(fs.readFileSync(filename, 'utf8') +
     '\npollStatus = async () => []; pollSolarwindsStatus = async () => {}; module.exports = { openSettings };', filename);
 
+  currentStage = 'wait for Electron ready';
   await app.whenReady();
   application.exports.openSettings();
   const window = BrowserWindow.getAllWindows()[0];
+  window.webContents.on('did-fail-load', (_event, code, description) => {
+    console.error(`Settings page failed to load (${code}): ${description}`);
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`Settings renderer exited: ${JSON.stringify(details)}`);
+  });
+  currentStage = 'load settings window';
   await once(window.webContents, 'did-finish-load');
+  currentStage = 'load settings through preload';
   await window.webContents.executeJavaScript('window.settings.loadConfig()');
   const security = await window.webContents.executeJavaScript(`({
     requireType: typeof require, processType: typeof process,
@@ -61,26 +72,34 @@ async function main() {
   assert.equal(security.saveEnabled, true);
   assert.equal(window.isMenuBarVisible(), false);
 
+  currentStage = 'capture light and dark layouts';
   const output = path.join(root, 'dist');
   fs.mkdirSync(output, { recursive: true });
   for (const theme of ['light', 'dark']) {
+    currentStage = `set ${theme} theme`;
     nativeTheme.themeSource = theme;
     for (const width of [420, 360]) {
+      currentStage = `resize ${theme} layout to ${width}px`;
       window.setContentSize(width, 350);
+      currentStage = `wait for ${theme} layout at ${width}px`;
       await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      currentStage = `check ${theme} layout at ${width}px`;
       await checkLayout(window);
     }
+    currentStage = `capture ${theme} screenshot`;
     window.setContentSize(420, 350);
     const screenshot = await window.webContents.capturePage();
     assert.equal(screenshot.isEmpty(), false);
     fs.writeFileSync(path.join(output, `settings-${theme}.png`), screenshot.toPNG());
   }
 
+  currentStage = 'check keyboard navigation';
   await window.webContents.executeJavaScript("document.getElementById('host').focus()");
   window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
   assert.equal(await window.webContents.executeJavaScript('document.activeElement.id'), 'protocol');
 
+  currentStage = 'validate bad connection input';
   await window.webContents.executeJavaScript(`new Promise(resolve => {
     const error = document.getElementById('error');
     const observer = new MutationObserver(() => {
@@ -91,6 +110,7 @@ async function main() {
     document.getElementById('settings-form').requestSubmit();
   })`);
   await checkLayout(window);
+  currentStage = 'save valid connection input';
   const closed = once(window, 'closed');
   await window.webContents.executeJavaScript(`
     document.getElementById('host').value = 'localhost';
