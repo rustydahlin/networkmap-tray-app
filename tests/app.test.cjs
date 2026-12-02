@@ -46,7 +46,8 @@ function boot({ packaged = true, installed = true, saved, locked = true, local, 
         setToolTip(value) { state.tooltip = value; }
         setImage() {}
         setContextMenu(value) { state.menu = value; }
-        on() {}
+        popUpContextMenu(value) { state.popup = value; }
+        on(event, callback) { (state.trayEvents ||= {})[event] = callback; }
       },
       Menu: { buildFromTemplate: value => value },
       Notification: class { constructor(options) { notices.push(options); } show() {} },
@@ -245,6 +246,38 @@ test('muted sites and devices stay silent, and a site still alarming when its mu
   assert.equal(alerts().length, 2);
   assert.match(app.state.tooltip, /muted until turned off/);
   assert.doesNotMatch(app.state.tooltip, /9999/);
+});
+
+test('SolarWinds warnings never alert but are listed in the menu and counted in the tooltip', async () => {
+  const app = boot({ livePoll: true });
+  const poll = async sites => { app.context.__sites = sites; await app.context.pollStatus(); };
+  const alerts = () => app.notices.filter(item => /^(🚨|⚠️) /u.test(item.title));
+  const warnDev = (name, extra = {}) => ({ name, alive: true, warning: { kind: 'sw-down-ping-ok', swStatus: 'Critical' }, ...extra });
+  const site = (name, status, extra = {}) => ({ name, status, alertStatus: status, muted: false, details: [], ...extra });
+  await new Promise(setImmediate);
+  app.timeouts.filter(item => item.delay === 180000).forEach(item => item.callback());
+
+  await poll([site('A', 'green'), site('B', 'green'), site('C', 'green')]);
+  assert.equal(app.state.tooltip, 'Network Map Monitor');
+
+  // A gains a warning device: site stays green, no notification, tooltip counts it.
+  const sites = [site('A', 'green', { details: [warnDev('rtr1')] }), site('B', 'red'),
+    site('C', 'green', { details: [warnDev('x', { mute: { until: '2099-01-01T00:00:00Z' } }), warnDev('y')] })];
+  await poll(sites);
+  assert.deepEqual(alerts().map(item => item.title), ['🚨 B']);
+  assert.equal(app.state.tooltip, 'Network Map Monitor — 2 sites with warnings');
+
+  // Left-click menu: alarms first, then a Warnings group (muted devices marked 🔕).
+  await app.state.trayEvents.click();
+  const labels = app.state.popup.filter(item => item.label).map(item => item.label);
+  assert.ok(labels.indexOf('🔴 B') < labels.indexOf('Warnings'));
+  assert.ok(labels.includes('⚠️ A — SolarWinds Critical, ping OK'));
+  assert.ok(labels.includes('⚠️ C — 2 devices: SolarWinds not Up, ping OK 🔕'));
+
+  // Warnings and a whole-map mute share the tooltip.
+  const globalMute = { scope: 'global', until: '9999-12-31T00:00:00.000Z', indefinite: true };
+  await poll([site('A', 'green', { muted: true, globalMute, details: [warnDev('rtr1')] })]);
+  assert.equal(app.state.tooltip, 'Network Map Monitor — notifications muted until turned off — 1 site with warnings');
 });
 
 test('runtime resources resolve within the reorganized src directory', () => {

@@ -30,6 +30,10 @@ menu's Check for Updates command, and network-map notification mute support.
 
 Mutes set in the network map's admin portal (Mutes tab) apply to the tray app automatically. The app does not alert for a muted site, or for a muted device going down. If a site is still alarming when its mute ends, the app alerts once. While the entire map is muted, the tray tooltip and the left-click menu show when the mute ends; open-ended mutes show as muted until turned off. The tray icon color still reflects the real map status. This requires a map server that sends the `muted` and `alertStatus` fields on `/status`; with older servers the app behaves as before.
 
+## SolarWinds Warnings
+
+When the network map's **Verify SolarWinds "down" with ping** setting is on, a device that SolarWinds reports as not Up but that answers ping is marked with a warning. It counts as up, so the app never alerts for it and the tray icon stays green. Online sites with warnings are listed under **Warnings** in the left-click menu (for example `⚠️ Site — SolarWinds Critical, ping OK`), and clicking one opens that site on the map. The tray tooltip shows how many sites have warnings. This requires a map server that sends `details[].warning` on `/status` (network map v2.8.0 or later); with older servers nothing changes.
+
 ## Automatic Updates
 
 Installed copies check the public GitHub Releases feed at startup and every six

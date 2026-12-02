@@ -6,6 +6,10 @@ All notable changes to this project are documented here using
 
 ## [Unreleased]
 
+### Added
+- Added a Warnings group to the left-click menu for network map sites where SolarWinds reports a device as not Up but it answers ping. Clicking a warning opens the site on the map. These warnings never raise notifications and do not change the tray icon.
+- The tray tooltip now shows how many sites have SolarWinds warnings, alongside any whole-map mute.
+
 ## [1.3.1] - 2026-11-23
 
 ### Changed

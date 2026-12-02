@@ -171,11 +171,31 @@ function formatMuteUntil(mute) {
     : { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+// SolarWinds warnings (network map setting "Verify SolarWinds 'down' with ping"):
+// /status marks a device with `warning` when SolarWinds says it is not Up but it
+// answers ping. Such a device counts as up, so its site stays green and never
+// alerts. These are the green sites with at least one such device (sites already
+// alarming are listed as alarms instead). Older servers send no `warning` field.
+const warningDevicesOf = site => (site.details || []).filter(d => d.warning);
+const warningSitesOf = sites => sites.filter(
+  s => s.status === 'green' && warningDevicesOf(s).length
+);
+
 function updateTrayTooltip(sites) {
   const globalMute = sites.find(s => s.globalMute)?.globalMute;
-  tray.setToolTip(globalMute
-    ? `Network Map Monitor — notifications muted ${formatMuteUntil(globalMute)}`
-    : 'Network Map Monitor');
+  const warnings = warningSitesOf(sites).length;
+  const parts = [];
+  if (globalMute) parts.push(`notifications muted ${formatMuteUntil(globalMute)}`);
+  if (warnings) parts.push(`${warnings} site${warnings === 1 ? '' : 's'} with warnings`);
+  tray.setToolTip(['Network Map Monitor', ...parts].join(' — '));
+}
+
+// Map URL that zooms to a site and opens its details panel.
+function siteFocusUrl(site) {
+  if (site.lat != null && site.lng != null) {
+    return `${cfg.openUrl}?lat=${site.lat}&lng=${site.lng}&zoom=10&popup=${encodeURIComponent(site.name)}`;
+  }
+  return `${cfg.openUrl}#${encodeURIComponent(site.name)}`;
 }
 
 // Poll /status, raise notifications, update tray icon
@@ -367,6 +387,7 @@ function createTray() {
         s => s.status === 'red' || s.status === 'yellow'
       );
       updateTrayIcon(anyAlarm ? 'yellow' : 'green');
+      updateTrayTooltip(sites);
     } catch (err) {
       logError('Error fetching /status:', err);
       updateTrayIcon('red');
@@ -385,24 +406,33 @@ function createTray() {
         // choose emoji (🔕 suffix = notifications muted for this site/device)
         const emoji = site.status === 'red' ? '🔴' : '🟡';
         const muted = site.muted || (site.details || []).some(d => d.mute && !d.alive);
-        // if your /status payload includes lat/lng:
-        let focusUrl;
-        if (site.lat != null && site.lng != null) {
-          focusUrl = `${cfg.openUrl}?lat=${site.lat}&lng=${site.lng}&zoom=10&popup=${encodeURIComponent(
-            site.name
-          )}`;
-        } else {
-          // fallback to anchor
-          focusUrl = `${cfg.openUrl}#${encodeURIComponent(site.name)}`;
-        }
+        const focusUrl = siteFocusUrl(site);
         return {
           label: `${emoji} ${site.name}${muted ? ' 🔕' : ''}`,
           click: () => shell.openExternal(focusUrl)
         };
       });
 
+    // 2b) SolarWinds warnings: online sites where SolarWinds reports a device as
+    //     not Up but it answers ping. Listed for visibility only; never alerted.
+    const warningItems = warningSitesOf(sites).map(site => {
+      const devs = warningDevicesOf(site);
+      const muted = site.muted || devs.some(d => d.mute);
+      const detail = devs.length === 1
+        ? `SolarWinds ${devs[0].warning.swStatus || 'not Up'}, ping OK`
+        : `${devs.length} devices: SolarWinds not Up, ping OK`;
+      const focusUrl = siteFocusUrl(site);
+      return {
+        label: `⚠️ ${site.name} — ${detail}${muted ? ' 🔕' : ''}`,
+        click: () => shell.openExternal(focusUrl)
+      };
+    });
+
     if (!alertItems.length) {
       alertItems.push({ label: 'No current alerts', enabled: false });
+    }
+    if (warningItems.length) {
+      warningItems.unshift({ type: 'separator' }, { label: 'Warnings', enabled: false });
     }
 
     // 3) SERVER STATUS MENU ITEM
@@ -443,6 +473,7 @@ function createTray() {
     const menuTpl = [
       ...muteItems,
       ...alertItems,
+      ...warningItems,
       { type: 'separator' },
       serverItem,   // ↕️ INSERTED HERE ↕️
       swItem,
